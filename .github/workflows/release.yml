@@ -13,10 +13,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Package the plugin
-        run: zip -r eagle-telegram-sorter.zip manifest.json index.html style.css logo.png js
-      - name: Create GitHub release
+      - name: Check that the tag matches the version in manifest.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "v$(jq -r .version manifest.json)" = "$GITHUB_REF_NAME"
+      - name: Package the plugin and the sample export
+        run: bash scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist/*.zip
+      # Adds the files to the release; its text stays as written on GitHub.
+      - name: Attach to the GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
-          files: eagle-telegram-sorter.zip
+          files: dist/*.zip

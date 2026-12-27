@@ -9,3 +9,7 @@ telegram-sorter-state.json
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Built by scripts/package.sh
+dist/
+node_modules/
