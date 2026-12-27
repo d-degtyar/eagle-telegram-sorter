@@ -1,6 +1,6 @@
 // JSON requests through Node's http/https, available in Eagle plugins. Unlike
 // the page's fetch(), these are not blocked by CORS, so the plugin can reach
-// Eagle's local API and a Karakeep server on a NAS.
+// Eagle's local API, a Karakeep server on a NAS, and Notion.
 (function (root) {
   const http = require('http');
   const https = require('https');
@@ -25,23 +25,30 @@
         timeout
       }, response => {
         const chunks = [];
+        // Without this, a connection cut halfway would never settle.
+        response.on('aborted', () => reject(new Error(`The connection to ${url.hostname} was cut. Try again.`)));
+        response.on('error', error => reject(new Error(friendly(error, url, method))));
         response.on('data', chunk => chunks.push(chunk));
         response.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf8');
           let json = null;
           try { json = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
-          resolve({ status: response.statusCode, json, text });
+          resolve({ status: response.statusCode, headers: response.headers, json, text });
         });
       });
-      request.on('timeout', () => request.destroy(new Error('No answer (timed out)')));
-      request.on('error', error => reject(new Error(friendly(error, url))));
+      request.on('timeout', () => request.destroy(Object.assign(new Error('No answer (timed out)'), { code: 'ETIMEDOUT' })));
+      request.on('error', error => reject(Object.assign(new Error(friendly(error, url, method)), { code: error.code })));
       if (payload) request.write(payload);
       request.end();
     });
   }
 
-  function friendly(error, url) {
+  function friendly(error, url, method) {
     const where = `${url.hostname}${url.port ? `:${url.port}` : ''}`;
+    // The server may still have finished the request, so say so.
+    if (method === 'POST' && /timed out/i.test(error.message)) {
+      return `${url.port === '41595' ? 'Eagle' : where} took too long to answer. The post may have been saved: check there before sending it again.`;
+    }
     if (/ECONNREFUSED|EHOSTUNREACH|ENOTFOUND|ETIMEDOUT|timed out/i.test(`${error.code} ${error.message}`)) {
       return url.port === '41595' ? 'Eagle is not reachable. Keep Eagle open.' : `Nothing answers at ${where}. Check the address and that the server is on.`;
     }
@@ -52,9 +59,16 @@
   }
 
   // Eagle's local Web API, the same one the Chrome extension uses.
-  const EAGLE = 'http://localhost:41595';
+  // Newer Node versions may resolve localhost to ::1, where Eagle does not
+  // listen, so a refused connection is tried again on 127.0.0.1.
+  const EAGLE = ['http://localhost:41595', 'http://127.0.0.1:41595'];
   async function eagleCall(path, body) {
-    const response = await requestJson(EAGLE + path, body === undefined ? {} : { method: 'POST', body });
+    // Eagle copies the file before it answers; a large video needs time.
+    const options = body === undefined ? {} : { method: 'POST', body, timeout: 120000 };
+    const response = await requestJson(EAGLE[0] + path, options).catch(error => {
+      if (error.code !== 'ECONNREFUSED') throw error;
+      return requestJson(EAGLE[1] + path, options);
+    });
     if (response.status !== 200 || response.json?.status !== 'success') {
       throw new Error(response.json?.message || `Eagle answered HTTP ${response.status}`);
     }
@@ -96,13 +110,66 @@
           throw new Error(response.json?.message || response.json?.error || `Karakeep answered HTTP ${response.status}`);
         }
         const id = response.json?.id;
+        // The bookmark exists by now. A tag failure is reported, not thrown:
+        // sending the post again would add a second copy.
+        let tagsFailed = false;
         if (id && tags.length) {
-          await call(`/bookmarks/${id}/tags`, { method: 'POST', body: { tags: tags.map(tagName => ({ tagName })) } });
+          try {
+            const tagged = await call(`/bookmarks/${id}/tags`, { method: 'POST', body: { tags: tags.map(tagName => ({ tagName })) } });
+            tagsFailed = tagged.status >= 300;
+          } catch { tagsFailed = true; }
         }
-        return { id, alreadyExists: Boolean(response.json?.alreadyExists) };
+        return { id, tagsFailed, alreadyExists: Boolean(response.json?.alreadyExists) };
       }
     };
   }
 
-  root.TelegramSorterNet = { requestJson, eagle, karakeep };
+  // Notion REST API with an internal integration token. The target is a page
+  // (each post becomes a subpage) or a database (each post becomes a row).
+  function notion(settings, base = 'https://api.notion.com') {
+    const call = async (path, options = {}, attempt = 0) => {
+      if (!settings.token) throw new Error('Set the Notion token in Settings.');
+      const response = await requestJson(`${base}/v1${path}`, {
+        ...options, headers: { Authorization: `Bearer ${settings.token}`, 'Notion-Version': '2026-03-11' }
+      });
+      if (response.status === 401) throw new Error('Notion refused the token.');
+      // Refused for speed, so nothing was saved: wait as asked and repeat.
+      if ((response.status === 429 || response.status === 529) && attempt < 3) {
+        const seconds = Math.min(Number(response.headers['retry-after']) || 2 ** attempt, 60);
+        await new Promise(resolve => setTimeout(resolve, seconds * 1000));
+        return call(path, options, attempt + 1);
+      }
+      return response;
+    };
+    const problem = response => new Error(response.json?.message ? `Notion: ${response.json.message}` : `Notion answered HTTP ${response.status}`);
+    return {
+      async target() {
+        const id = root.TelegramSorterCore.notionId(settings.page);
+        if (!id) throw new Error('Paste the link of a Notion page or database in Settings.');
+        const page = await call(`/pages/${id}`);
+        if (page.status === 200) return { kind: 'page', parent: { type: 'page_id', page_id: id } };
+        const database = await call(`/databases/${id}`);
+        if (database.status === 404) throw new Error('Notion cannot see that page. In Notion open it → ••• → Connections, and add your integration.');
+        const source = database.json?.data_sources?.[0]?.id;
+        if (database.status !== 200 || !source) throw problem(database);
+        const schema = await call(`/data_sources/${source}`);
+        if (schema.status !== 200) throw problem(schema);
+        const columns = Object.entries(schema.json?.properties || {});
+        const find = (type, name) => columns.find(([key, value]) => value.type === type && (!name || name.test(key)))?.[0];
+        return {
+          kind: 'database',
+          parent: { type: 'data_source_id', data_source_id: source },
+          title: find('title'), tags: find('multi_select', /^tags?$/i), url: find('url', /^(url|link|source)$/i), date: find('date', /^date$/i)
+        };
+      },
+      async createPage(body) {
+        const response = await call('/pages', { method: 'POST', body, timeout: 60000 });
+        if (response.status !== 200) throw problem(response);
+        return response.json?.id;
+      }
+    };
+  }
+
+  root.TelegramSorterNet = { requestJson, eagle, karakeep, notion };
+  if (typeof module === 'object' && module && module.exports) module.exports = root.TelegramSorterNet;
 })(globalThis);

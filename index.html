@@ -7,54 +7,89 @@
     <link rel="stylesheet" href="style.css">
   </head>
   <body>
-    <header class="bar">
+    <header id="bar" class="bar" hidden>
       <div class="source">
-        <button id="open-export" class="secondary">Open export…</button>
+        <img class="bar-logo" src="logo.png" alt="">
         <select id="chat-select" hidden aria-label="Channel"></select>
         <span id="chat-name" class="chat-name"></span>
+        <button id="open-export" class="link">Open another…</button>
       </div>
       <nav class="tabs" aria-label="View">
         <button data-view="todo" class="tab active">To sort <span id="count-todo"></span></button>
         <button data-view="all" class="tab">All <span id="count-all"></span></button>
         <button data-view="trash" class="tab">Trash <span id="count-trash"></span></button>
       </nav>
-      <button id="open-settings" class="icon" title="Settings" aria-label="Settings">⚙</button>
+      <button class="icon" data-open-settings title="Settings" aria-label="Settings">⚙</button>
     </header>
-    <div id="progress" class="progress"><span></span></div>
+    <div id="progress" class="progress" hidden><span></span></div>
 
     <main id="main">
       <section id="empty" class="empty">
-        <h1>Sort a Telegram channel into Eagle and Karakeep</h1>
-        <ol>
-          <li>In <strong>Telegram Desktop</strong>, open the channel → ⋮ → <strong>Export chat history</strong>.</li>
-          <li>Tick <strong>Photos</strong>, <strong>Videos</strong> and <strong>Files</strong>; choose format <strong>JSON</strong>.</li>
-          <li>Click <strong>Open export…</strong> and select the exported folder (the one with <code>result.json</code>).</li>
-        </ol>
-        <p class="hint">You decide where every post goes. Nothing is sent until you press a button.</p>
+        <header class="intro">
+          <img class="logo" src="logo.png" alt="">
+          <div>
+            <h1>Telegram Sorter</h1>
+            <p class="lead">Go through an exported Telegram channel post by post. Media goes to Eagle, links and notes to the app you choose, the rest to Trash.</p>
+          </div>
+        </header>
+
+        <output id="eagle-status" class="notice" aria-live="polite">Checking local Eagle connection…</output>
+
+        <section class="card">
+          <h2>Export the channel <span class="badge">in Telegram Desktop</span></h2>
+          <ol class="steps">
+            <li><span>Open the channel → ⋮ → <strong>Export chat history</strong>.</span></li>
+            <li><span>Tick <strong>Photos</strong>, <strong>Videos</strong> and <strong>Files</strong>.</span></li>
+            <li><span>Set <strong>Format</strong> to <strong>Machine-readable JSON</strong> and export.</span></li>
+          </ol>
+          <button id="open-first" class="primary wide">Open export…</button>
+          <p class="note">Pick the exported folder, the one with <code>result.json</code>. Nothing is sent until you press a button.</p>
+        </section>
+
+        <section class="card">
+          <h2>Links and notes <span class="badge">optional</span></h2>
+          <div class="line"><span>Send them to Obsidian, Notion, Karakeep or a folder (OrcaBox and other apps).</span>
+            <button class="secondary small" data-open-settings>Choose apps</button></div>
+        </section>
+
+        <footer class="about">
+          <button class="link" data-url="https://github.com/d-degtyar/eagle-telegram-sorter">Source &amp; help on GitHub</button>
+          <span aria-hidden="true">·</span>
+          <button class="link support" data-url="https://www.patreon.com/c/d_degtyar">♥ Support on Patreon</button>
+        </footer>
+        <p class="privacy">Never signs in to Telegram and never changes the channel. Not affiliated with Telegram.</p>
       </section>
 
-      <article id="card" class="card" hidden>
-        <div class="meta"><span id="post-date"></span><span id="post-position"></span><span id="post-forwarded"></span></div>
+      <article id="card" class="card post" hidden>
         <div id="post-media" class="media"></div>
-        <input id="edit-title" class="title-input" placeholder="Title" aria-label="Title" autocomplete="off">
-        <textarea id="edit-text" class="text-input" aria-label="Text" placeholder="No text"></textarea>
-        <div class="field-row">
-          <div id="edit-tags" class="tags" aria-label="Tags"></div>
-          <input id="add-tag" class="tag-input" placeholder="+ tag" aria-label="Add a tag" autocomplete="off">
+        <div class="details">
+          <div class="meta"><span id="post-date"></span><span id="post-position"></span><span id="post-forwarded"></span></div>
+          <div id="post-status" class="status"></div>
+          <input id="edit-title" class="title-input" placeholder="Title" aria-label="Title" autocomplete="off">
+          <textarea id="edit-text" class="text-input" aria-label="Text" placeholder="No text" rows="1"></textarea>
+          <div id="post-links" class="links"></div>
+          <div class="field-row">
+            <div id="edit-tags" class="tags" aria-label="Tags"></div>
+            <input id="add-tag" class="tag-input" placeholder="+ tag" aria-label="Add a tag" autocomplete="off">
+          </div>
+          <div class="edit-tools"><span class="hint">Edits are saved as you type. <kbd>Esc</kbd> leaves a field.</span>
+            <button id="edit-reset" class="link" hidden>Reset edits</button></div>
         </div>
-        <div id="post-links" class="links"></div>
-        <div class="edit-tools"><span class="hint">Edits are saved as you type and used when you send. Esc leaves a field so the keys work again.</span>
-          <button id="edit-reset" class="link-button" hidden>Reset edits</button></div>
-        <div id="post-status" class="status"></div>
       </article>
+
+      <section id="done" class="empty" hidden>
+        <div class="card center">
+          <h2>Nothing left to sort</h2>
+          <p class="note">Every post in this channel has a place. Look through them in All, or open another export.</p>
+        </div>
+      </section>
 
       <section id="trash-list" class="trash" hidden></section>
     </main>
 
     <footer id="actions" class="actions" hidden>
-      <button id="act-prev" class="secondary" title="Previous (←)">←</button>
-      <button id="act-eagle" class="primary">Eagle <kbd>E</kbd></button>
-      <button id="act-karakeep" class="primary karakeep">Karakeep <kbd>K</kbd></button>
+      <button id="act-prev" class="secondary" title="Previous (←)" aria-label="Previous post">←</button>
+      <div id="act-apps" class="apps"></div>
       <button id="act-trash" class="secondary danger">Trash <kbd>Del</kbd></button>
       <button id="act-next" class="secondary">Next <kbd>Space</kbd></button>
     </footer>
@@ -62,19 +97,55 @@
     <dialog id="settings">
       <form method="dialog">
         <h2>Settings</h2>
-        <label>Karakeep address <input id="kk-url" placeholder="http://192.168.1.10:3000" autocomplete="off"></label>
-        <label>Karakeep API key <input id="kk-key" type="password" placeholder="From Karakeep → Settings → API Keys" autocomplete="off"></label>
-        <label class="check"><input id="kk-insecure" type="checkbox"> Allow a self-signed HTTPS certificate (NAS)</label>
-        <label>Theme
-          <select id="theme-select"><option value="auto">Match Eagle</option><option value="light">Light</option><option value="dark">Dark</option></select>
-        </label>
-        <div class="row">
-          <button type="button" id="test-karakeep" class="secondary">Test Karakeep</button>
-          <button type="button" id="test-eagle" class="secondary">Test Eagle</button>
+        <p class="note">Choose where links and notes can go. Each app gets its own button and key.</p>
+
+        <fieldset class="app" data-app="obsidian">
+          <label class="check"><input type="checkbox" data-enable="obsidian"> Obsidian <kbd>O</kbd></label>
+          <div class="fields">
+            <div class="picker"><button type="button" class="secondary small" data-pick="obsidian">Choose vault…</button><span class="path" data-path="obsidian"></span></div>
+            <label class="check plain"><input id="obsidian-media" type="checkbox"> Copy photos and files into the vault</label>
+            <p class="note">One Markdown note per post in <code>Telegram/&lt;channel&gt;</code>.</p>
+          </div>
+        </fieldset>
+
+        <fieldset class="app" data-app="notion">
+          <label class="check"><input type="checkbox" data-enable="notion"> Notion <kbd>N</kbd></label>
+          <div class="fields">
+            <label>Integration token <input id="notion-token" type="password" placeholder="ntn_…" autocomplete="off"></label>
+            <label>Page or database link <input id="notion-page" placeholder="https://www.notion.so/…" autocomplete="off"></label>
+            <p class="note">Create an internal integration at <button type="button" class="link" data-url="https://www.notion.so/profile/integrations">notion.so/profile/integrations</button>, then connect it to the page: ••• → Connections. Text, links and tags are sent; files are not.</p>
+            <button type="button" class="secondary small" data-test="notion">Test Notion</button>
+          </div>
+        </fieldset>
+
+        <fieldset class="app" data-app="karakeep">
+          <label class="check"><input type="checkbox" data-enable="karakeep"> Karakeep <kbd>K</kbd></label>
+          <div class="fields">
+            <label>Address <input id="kk-url" placeholder="http://192.168.1.10:3000" autocomplete="off"></label>
+            <label>API key <input id="kk-key" type="password" placeholder="From Karakeep → Settings → API Keys" autocomplete="off"></label>
+            <label class="check plain"><input id="kk-insecure" type="checkbox"> Allow a self-signed HTTPS certificate (NAS)</label>
+            <button type="button" class="secondary small" data-test="karakeep">Test Karakeep</button>
+          </div>
+        </fieldset>
+
+        <fieldset class="app" data-app="folder">
+          <label class="check"><input type="checkbox" data-enable="folder"> Folder, for OrcaBox and other apps <kbd>F</kbd></label>
+          <div class="fields">
+            <div class="picker"><button type="button" class="secondary small" data-pick="folder">Choose folder…</button><span class="path" data-path="folder"></span></div>
+            <p class="note">Copies the post's files with a Markdown note beside them. Pick a folder that OrcaBox or another app already watches.</p>
+          </div>
+        </fieldset>
+
+        <output id="settings-status" class="notice" hidden></output>
+
+        <div class="line">
+          <label class="inline">Theme
+            <select id="theme-select"><option value="auto">Match Eagle</option><option value="light">Light</option><option value="dark">Dark</option></select>
+          </label>
+          <button type="button" class="link" data-test="eagle">Test Eagle connection</button>
         </div>
-        <output id="settings-status"></output>
-        <p class="hint">Saved on this computer only, in <code>.eagle-telegram-sorter.json</code> in your user folder.</p>
-        <div class="row end"><button value="close" class="primary">Done</button></div>
+        <p class="note">Saved on this computer only, in <code>.eagle-telegram-sorter.json</code> in your user folder. Keys are stored as plain text.</p>
+        <button value="close" class="primary wide">Done</button>
       </form>
     </dialog>
 
@@ -82,6 +153,7 @@
 
     <script src="js/core.js"></script>
     <script src="js/net.js"></script>
+    <script src="js/files.js"></script>
     <script src="js/app.js"></script>
   </body>
 </html>
